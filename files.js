@@ -1,5 +1,5 @@
 /* Made by serve.py --list. Do not edit. */
-self.VERSION = "ae0cdcf2";
+self.VERSION = "e3f8171e";
 self.FILES = {
  "index.html": "3b6be522",
  "credits.html": "5ac6ba65",
@@ -182,11 +182,11 @@ self.FILES = {
  "img/cliff.jpg": "22eaff8a",
  "img/cloth.jpg": "daaac6e7",
  "img/coffee.jpg": "cb47ad32",
- "img/dog.jpg": "650bfe1d",
+ "img/dog.jpg": "7b3e1728",
  "img/eat.jpg": "7298bc15",
  "img/egg.jpg": "da5930da",
  "img/expensive.jpg": "45b1c026",
- "img/face.jpg": "49d0c668",
+ "img/face.jpg": "832bf190",
  "img/field.jpg": "4b010669",
  "img/fish.jpg": "1d3e8d21",
  "img/forest.jpg": "c369422f",
