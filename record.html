@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>อัดเสียง</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  #app { max-width: 620px; }
+  body, .btn { font-family: "Sukhumvit Set", "Thonburi", ui-rounded, system-ui, sans-serif; }
+  .say { font-size: 72px; font-weight: 600; line-height: 1.5; text-align: center; }
+  .say.long { font-size: 46px; }
+  .stage .pic { white-space: normal; }
+  .en { color: var(--soft); }
+  .rec { width: 112px; height: 112px; border-radius: 50%; background: var(--wrong); border: 8px solid #fff; box-shadow: 0 3px 0 var(--line); }
+  .rec.on { animation: beat .8s infinite; border-radius: 34px; }
+  .bar { flex: 1; height: 8px; border-radius: 4px; background: var(--line); overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--right); }
+  footer.three { grid-template-columns: 64px 1fr 1.5fr; }
+  .status { min-height: 1.5em; font-size: 20px; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="recordings.js"></script>
+<script src="js/data.js"></script>
+<script src="js/words.js"></script>
+<script>
+/* For Thai colleagues: one word at a time. Red button, speak, it stops by itself.
+   The files go to audio/a (man) or audio/b (woman) through serve.py. */
+const app = document.getElementById('app');
+const FOLDER = { m: 'a', f: 'b' };
+let list = [], sex = '', at = 0, ctx, stream, busy = false, ready = null;
+/* The app plays the polite words and phrases only in your own form (ครับ or ค่ะ),
+   so the other voice does not have to record those. */
+let mine = '';
+try { mine = JSON.parse(localStorage.getItem('thai.v1')).sex; } catch (e) { /* the app was not opened yet */ }
+const somebody = key => Object.values(window.RECORDINGS || {}).some(v => v[key]);
+const have = key => ((window.RECORDINGS || {})[FOLDER[sex]] || {})[key];
+
+function start() {
+  app.innerHTML = `<section class="first"><p class="lead">สวัสดี 🙏 ช่วยอัดเสียงภาษาไทยหน่อย</p>
+    <p class="lead">พูดตามธรรมชาติ เหมือนพูดกับเพื่อน</p>
+    <div class="two"><button class="btn" data-s="m">👨 ผู้ชาย</button><button class="btn" data-s="f">👩 ผู้หญิง</button></div>
+    <p class="status hint" role="status"></p></section>`;
+  if (!['localhost', '127.0.0.1'].includes(location.hostname)) app.querySelector('.status').textContent = 'This page saves only on the computer: open it with start.command.';
+  app.querySelectorAll('[data-s]').forEach(b => b.onclick = async () => {
+    sex = b.dataset.s;
+    list = recordingList(sex).filter(x => !mine || mine === sex || !x.key.endsWith('-' + sex));
+    list = list.filter(x => !somebody(x.key)).concat(list.filter(x => somebody(x.key)));   // what nobody has said yet comes first
+    at = Math.max(0, list.findIndex(x => !have(x.key)));
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      ctx = new AudioContext();
+      draw();
+    } catch (e) { app.querySelector('.status').textContent = 'ใช้ไมโครโฟนไม่ได้ (The microphone is blocked)'; }
+  });
+}
+function draw(text) {
+  const w = list[at], done = list.filter(x => have(x.key)).length;
+  ready = null;
+  app.innerHTML = `<header class="top"><div class="bar"><i style="width:${done / list.length * 100}%"></i></div><b>${at + 1} / ${list.length}</b></header>
+    <section class="stage"><div class="pic">${w.kind === 'phrase' ? w.chips.map(c => c.pic).join(' ') : w.pic}</div>
+      <p class="say ${w.th.length > 10 ? 'long' : ''}" lang="th">${w.th}</p><p class="en" lang="en">${w.en}</p>
+      <button class="rec" aria-label="อัด"></button><p class="status hint" role="status">${text || (have(w.key) ? '✅ อัดแล้ว' : 'กดปุ่มแดง แล้วพูด')}</p></section>
+    <footer class="three"><button class="btn soft back" aria-label="ก่อนหน้า">◀</button><button class="btn soft hear">🔊 ฟัง</button><button class="btn main next">ถัดไป ▶</button></footer>`;
+  const q = s => app.querySelector(s);
+  q('.rec').onclick = record;
+  q('.back').disabled = at === 0;
+  q('.back').onclick = () => { if (!busy) { at--; draw(); } };
+  q('.hear').disabled = !have(w.key);
+  q('.hear').onclick = () => new Audio(have(w.key)).play();
+  q('.next').onclick = () => { if (busy) return; if (at < list.length - 1) { at++; draw(); } else finish(); };
+}
+function finish() {
+  const left = list.filter(x => !have(x.key));
+  app.innerHTML = `<section class="done"><p class="hello">🙏</p><p class="lead">${left.length ? `เหลืออีก ${left.length} คำ` : 'ครบแล้ว ขอบคุณมาก'}</p><button class="btn main">${left.length ? 'อัดต่อ' : 'กลับ'}</button></section>`;
+  app.querySelector('.btn').onclick = () => { if (left.length) { at = list.indexOf(left[0]); draw(); } else start(); };
+}
+async function record() {
+  if (busy) return;
+  busy = true;
+  await ctx.resume();
+  const w = list[at], status = app.querySelector('.status'), button = app.querySelector('.rec');
+  button.classList.add('on');
+  status.textContent = '🎙️ พูดเลย';
+  const rec = new MediaRecorder(stream), chunks = [];
+  rec.ondataavailable = e => chunks.push(e.data);
+  const stopped = new Promise(r => rec.onstop = r);
+  const an = ctx.createAnalyser(), src = ctx.createMediaStreamSource(stream), buf = new Float32Array(1024);
+  an.fftSize = 1024;
+  src.connect(an);
+  rec.start();
+  const t0 = performance.now();
+  let voice = 0, floor = 0.004;
+  await new Promise(done => {
+    const timer = setInterval(() => {
+      an.getFloatTimeDomainData(buf);
+      const rms = Math.sqrt(buf.reduce((a, x) => a + x * x, 0) / buf.length), t = performance.now() - t0;
+      if (t < 200) floor = Math.max(floor, rms * 2.5);
+      else if (rms > Math.min(floor, 0.03)) voice = t;
+      if ((voice && t - voice > 700) || t > 8000 || (!voice && t > 5000)) { clearInterval(timer); done(); }
+    }, 30);
+  });
+  rec.stop();
+  await stopped;
+  src.disconnect();
+  button.classList.remove('on');
+  let text = 'ไม่ได้ยินเสียง ลองอีกครั้ง';
+  try {
+    if (voice) {
+      const raw = await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());
+      const wav = await tidy(raw);
+      if (wav) {
+        const r = await fetch(`/save/${FOLDER[sex]}/${w.key}`, { method: 'POST', body: wav });
+        if (!r.ok) throw new Error(r.status);
+        window.RECORDINGS = window.RECORDINGS || {};
+        (RECORDINGS[FOLDER[sex]] = RECORDINGS[FOLDER[sex]] || {})[w.key] = `audio/${FOLDER[sex]}/${w.key}.wav?${Date.now()}`;
+        text = '✅ อัดแล้ว ฟังดู ถ้าไม่ชอบ อัดใหม่ได้';
+        new Audio(have(w.key)).play();
+      }
+    }
+  } catch (e) { text = 'บันทึกไม่ได้ (Not saved: is start.command still open?)'; }
+  busy = false;
+  draw(text);
+}
+/* one channel, 24 kHz, silence cut off, every word equally loud → a WAV file */
+async function tidy(raw) {
+  const off = new OfflineAudioContext(1, Math.ceil(raw.duration * 24000), 24000), s = off.createBufferSource();
+  s.buffer = raw; s.connect(off.destination); s.start();
+  const a = (await off.startRendering()).getChannelData(0), n = 240;
+  let peak = 0;
+  for (const x of a) peak = Math.max(peak, Math.abs(x));
+  if (peak < 0.01) return null;
+  let first = -1, end = 0;
+  for (let i = 0; i + n <= a.length; i += n) {
+    let m = 0;
+    for (let k = 0; k < n; k++) m = Math.max(m, Math.abs(a[i + k]));
+    if (m > peak * 0.05) { if (first < 0) first = i; end = i + n; }
+  }
+  const from = Math.max(0, first - 5 * n), to = Math.min(a.length, end + 12 * n), len = to - from;
+  const v = new DataView(new ArrayBuffer(44 + len * 2)), str = (p, t) => [...t].forEach((c, i) => v.setUint8(p + i, c.charCodeAt(0)));
+  str(0, 'RIFF'); v.setUint32(4, 36 + len * 2, true); str(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 24000, true); v.setUint32(28, 48000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, 'data'); v.setUint32(40, len * 2, true);
+  for (let i = 0; i < len; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, a[from + i] / peak * 0.8)) * 32767, true);
+  return new Blob([v.buffer], { type: 'audio/wav' });
+}
+/* Space = red button, → = next, ← = back */
+document.addEventListener('keydown', e => {
+  const b = { Space: '.rec', ArrowRight: '.next', ArrowLeft: '.back' }[e.code], el = b && app.querySelector(b);
+  if (el && !el.disabled && !e.repeat) { e.preventDefault(); el.click(); }
+});
+start();
+</script>
+</body>
+</html>

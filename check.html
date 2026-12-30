@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>ฟังแล้วถูกไหม</title>
+<link rel="stylesheet" href="css/app.css">
+<style>
+  .say { font-size: 64px; font-weight: 600; line-height: 1.5; text-align: center; font-family: "Sukhumvit Set", "Thonburi", "Noto Sans Thai", sans-serif; }
+  .say.long { font-size: 34px; }
+  textarea { width: 100%; min-height: 180px; border: 2px solid var(--line); border-radius: 16px; padding: 12px; font: 16px/1.5 ui-monospace, monospace; color: var(--ink); -webkit-user-select: text; user-select: text; }
+</style>
+</head>
+<body>
+<main id="app"></main>
+<script src="recordings.js"></script>
+<script src="js/data.js"></script>
+<script src="js/words.js"></script>
+<script>
+/* For a Thai friend: hear every recording once. Is this the word on the screen, said naturally?
+   The answers stay on this device under thai.check; the list of wrong ones can be copied at the end. */
+const app = document.getElementById('app'), KEY = 'thai.check';
+let answers = {};
+try { answers = JSON.parse(localStorage.getItem(KEY)) || {}; } catch (e) { /* start again */ }
+const text = {};
+for (const sex of ['m', 'f']) recordingList(sex).forEach(x => { text[x.key] = x.th; });
+Object.keys(EXTRA).forEach(k => { text[k] = EXTRA[k].th; });
+const list = Object.entries(window.RECORDINGS || {}).filter(([f]) => f.length > 1)
+  .flatMap(([folder, files]) => Object.entries(files).filter(([k]) => text[k]).map(([k, src]) => ({ id: folder + '/' + k + ' ' + src.split('?')[1], th: text[k], src })));
+const player = new Audio();
+let at = 0;
+let play = () => { player.src = list[at].src; player.play().catch(() => {}); };
+const next = () => list.findIndex(x => !(x.id in answers));
+function draw() {
+  const x = list[at], n = list.filter(y => y.id in answers).length;
+  app.innerHTML = `<header class="top"><b>${n} / ${list.length}</b></header>
+    <section class="stage"><p class="ask">เสียงนี้พูดคำนี้ถูกไหม</p><p class="say ${x.th.length > 9 ? 'long' : ''}">${x.th}</p>
+    <button class="listen" aria-label="ฟัง"><svg viewBox="0 0 48 48"><path d="M8 18v12h8l12 9V9L16 18z" fill="currentColor"/><path d="M34 17c4 4 4 10 0 14M39 12c7 7 7 17 0 24" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/></svg></button></section>
+    <footer class="pair"><button class="btn">❌ ไม่ถูก</button><button class="btn">✅ ถูก</button></footer>`;
+  app.querySelector('.listen').onclick = play;
+  app.querySelectorAll('footer .btn').forEach((b, i) => b.onclick = () => {
+    answers[x.id] = i;
+    try { localStorage.setItem(KEY, JSON.stringify(answers)); } catch (e) { /* private window */ }
+    at = next();
+    if (at < 0) return finish();
+    draw(); play();
+  });
+}
+function finish() {
+  const bad = list.filter(x => answers[x.id] === 0);
+  app.innerHTML = `<section class="done"><p class="hello">🙏</p><p class="lead">${bad.length ? 'ขอบคุณมาก ช่วยส่งรายการนี้ให้เจ้าของแอป' : 'ถูกทุกเสียง ขอบคุณมาก'}</p>
+    ${bad.length ? '<textarea readonly></textarea><button class="btn main">คัดลอก</button>' : ''}<button class="btn soft">เริ่มใหม่</button></section>`;
+  if (bad.length) {
+    const t = app.querySelector('textarea');
+    t.value = bad.map(x => x.id + ' ' + x.th).join('\n');
+    app.querySelector('.main').onclick = () => { t.select(); navigator.clipboard ? navigator.clipboard.writeText(t.value) : document.execCommand('copy'); };
+  }
+  app.querySelector('.soft').onclick = () => { answers = {}; localStorage.removeItem(KEY); at = 0; draw(); };
+}
+at = next();
+if (at < 0) finish();
+else {
+  app.innerHTML = `<section class="first"><p class="lead">สวัสดี 🙏 ช่วยฟังเสียง ${list.length} เสียง</p><p class="lead">เสียงตรงกับคำ และเป็นธรรมชาติไหม</p><p class="hint">หยุดได้ทุกเมื่อ ครั้งหน้าจะเริ่มต่อจากเดิม</p><button class="btn main big">เริ่ม</button></section>`;
+  app.querySelector('.btn').onclick = () => { draw(); play(); };
+}
+</script>
+</body>
+</html>
